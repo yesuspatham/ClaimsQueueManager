@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <title>Claims Queue Manager</title>
+</head>
+<body>
+    <label>
+        Acting As (X-User-Id):
+        <select id="userId">
+            <option value="sfranklin">sfranklin (Supervisor)</option>
+            <option value="ereyes" selected>ereyes (Reviewer)</option>
+            <option value="jchen">jchen</option>
+            <option value="mkowalski">mkowalski</option>
+            <option value="apatel">apatel</option>
+            <option value="dnguyen">dnguyen</option>
+            <option value="lbecker">lbecker</option>
+            <option value="tosei">tosei</option>
+        </select>
+    </label>
+    <label>
+        Queue:
+        <select id="queueCode">
+            <option value="DUP">DUP - Duplicate Check</option>
+            <option value="AUTH">AUTH - Authorization Matching</option>
+            <option value="CASE">CASE - Case Rate</option>
+            <option value="BENE">BENE - Benefit Included in Another Service</option>
+            <option value="PEND">PEND - Pend</option>
+            <option value="OTHER">OTHER - Other</option>
+        </select>
+    </label>
+
+    <hr />
+    <h2>1. Queue Page</h2>
+    <div>
+        <button onclick="getNext()">Get Next Claim</button>
+        <button onclick="reviewClaim()">Review Claim</button>
+        <button onclick="releaseClaim()">Release Claim</button>
+        <input id="forwardTo" placeholder="forward to username (e.g. jchen)" />
+        <button onclick="forwardClaim()">Forward Claim</button>
+        <select id="outcome">
+            <option value="Approve">Complete - Approve</option>
+            <option value="PartialDenial">Complete - Partial Denial</option>
+            <option value="Deny">Complete - Deny</option>
+            <option value="Pend">Pend</option>
+        </select>
+        <input id="note" placeholder="optional note" />
+        <button onclick="completeClaim()">Complete Review</button>
+    </div>
+    <h3>Detail View</h3>
+    <pre id="detail">No task selected.</pre>
+    <pre id="statusMsg"></pre>
+
+    <hr />
+    <h2>2. Supervisor List View</h2>
+    <button onclick="loadSupervisorList()">Refresh Open Queue Tasks</button>
+    <table border="1">
+        <thead>
+            <tr>
+                <th>Claim Number</th>
+                <th>Queue</th>
+                <th>Priority</th>
+                <th>Due Date</th>
+                <th>Assigned To</th>
+                <th>Assigned By</th>
+                <th>Locked By</th>
+                <th>Locked On</th>
+            </tr>
+        </thead>
+        <tbody id="supBody"></tbody>
+    </table>
+
+    <script>let currentTask = null;
+    const hdrs = () => ({ "Content-Type": "application/json", "X-User-Id": document.getElementById("userId").value });
+    const q = () => document.getElementById("queueCode").value;
+    const setMsg = (m) => document.getElementById("statusMsg").textContent = typeof m === "string" ? m : JSON.stringify(m, null, 2);
+
+    async function getNext() {
+      const r = await fetch(`/api/queues/${q()}/next`, { headers: hdrs() });
+      const data = await r.json();
+      if (!r.ok) return setMsg(data);
+      currentTask = data;
+      document.getElementById("detail").textContent = `Claim Number: ${data.claimNumber} | TaskId: ${data.taskId} | Priority: ${data.priority} | LockedBy: ${data.lockedBy ?? "None"}`;
+      setMsg("Fetched next claim (not locked yet).");
+    }
+
+    async function reviewClaim() {
+      if (!currentTask) return setMsg("Get Next Claim first.");
+      const r = await fetch(`/api/tasks/${currentTask.taskId}/review`, { method: "POST", headers: hdrs() });
+      setMsg(await r.json());
+    }
+
+    async function releaseClaim() {
+      if (!currentTask) return setMsg("No task selected.");
+      const r = await fetch(`/api/tasks/${currentTask.taskId}/release`, { method: "POST", headers: hdrs() });
+      setMsg(await r.json());
+    }
+
+    async function forwardClaim() {
+      if (!currentTask) return setMsg("No task selected.");
+      const targetUsername = document.getElementById("forwardTo").value.trim();
+      const note = document.getElementById("note").value.trim() || null;
+      const r = await fetch(`/api/tasks/${currentTask.taskId}/forward`, { method: "POST", headers: hdrs(), body: JSON.stringify({ targetUsername, note }) });
+      setMsg(await r.json());
+    }
+
+    async function completeClaim() {
+      if (!currentTask) return setMsg("No task selected.");
+      const outcome = document.getElementById("outcome").value;
+      const note = document.getElementById("note").value.trim() || null;
+      const r = await fetch(`/api/tasks/${currentTask.taskId}/complete`, { method: "POST", headers: hdrs(), body: JSON.stringify({ outcome, note }) });
+      setMsg(await r.json());
+      if (r.ok) { currentTask = null; document.getElementById("detail").textContent = "Completed."; }
+    }
+
+    async function loadSupervisorList() {
+      const r = await fetch(`/api/queues/${q()}/tasks`, { headers: hdrs() });
+      if (r.status === 403) return setMsg("403 Forbidden: Switch Acting As to sfranklin (Supervisor).");
+      const rows = await r.json();
+      if (!r.ok) return setMsg(rows);
+      const body = document.getElementById("supBody");
+      body.innerHTML = rows.map(x => `<tr>
+        <td>${x.claimNumber}</td><td>${x.queue}</td><td>${x.priority}</td><td>${x.dueDate}</td>
+        <td>${x.assignedTo ?? ""}</td><td>${x.assignedBy ?? ""}</td><td>${x.lockedBy ?? ""}</td><td>${x.lockedOn ?? ""}</td>
+      </tr>`).join("");
+    }</script>
+</body>
+</html>

@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="ClaimsQueueManager.Api/ClaimsQueueManager.Api.csproj" />
+  <Project Path="ClaimsQueueManager.Tests/ClaimsQueueManager.Tests.csproj" />
+</Solution>
